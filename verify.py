@@ -95,6 +95,32 @@ def outward_lb(x: arb, sig: int = 10) -> str:
     return outward_interval(x, sig=sig)[0]
 
 
+def outward_ub_sci(x: arb, sig: int = 6) -> str:
+    """Return exact outward-rounded scientific upper bound string >= x.upper() without float underflow."""
+    assert x.is_finite()
+    xu = x.upper()
+    assert xu >= 0
+    if xu == 0:
+        return "0"
+    mh, eh = _man_exp_to_int_pow2(xu)
+    # Approximate base-10 exponent from bit-length + binary exponent (never underflows)
+    lead = math.floor((math.log2(mh) + eh) * math.log10(2.0))
+    while True:
+        dec_exp = lead - sig + 1
+        qh = _ceil_pow10_div(mh, eh, dec_exp)
+        if qh >= 10 ** sig:
+            lead += 1
+        elif qh < 10 ** (sig - 1):
+            lead -= 1
+        else:
+            break
+    s = str(qh)
+    mant = s[0] if sig == 1 else (s[0] + "." + s[1:])
+    out = f"{mant}e{lead:+d}"
+    assert arb(out) >= xu, f"Sci upper rounding failed: {out} < {xu}"
+    return out
+
+
 # ---------------------------------------------------------------------------
 # Exact Taylor series utilities and Lohner + Cauchy-majorant ODE integrator
 # ---------------------------------------------------------------------------
@@ -470,6 +496,120 @@ def exact_unruh_inf_K_tail(T: arb, r2: arb = arb(1)) -> arb:
     return ((term1 + term2) / 2).upper()
 
 
+def certify_unruh_g_integrals() -> tuple[arb, arb]:
+    """Rigorous upper bounds on J1 = int_0^inf phi1(z) dz and J2 = int_0^inf phi2(z) dz.
+
+    phi1(z) = z^3 sech^2(z) (z + 2 tanh(z)) / tanh^3(z),
+    phi2(z) = z^4 sech^4(z) / tanh^3(z).
+    Uses elementary bounds on [0, delta] and [L, inf) plus acb.integral on [delta, L].
+    """
+    delta = arb("0.01")
+    L = arb(14)
+    # On (0, delta]: d/dz(tanh z - z + z^3/3) = z^2 - tanh^2 z >= 0, so
+    # z(1 - delta^2/3) <= tanh z <= z and sech z <= 1.
+    denom_0 = (1 - delta * delta / 3) ** 3
+    J1_lo = ((arb(3) / 2) * delta * delta / denom_0).upper()
+    J2_lo = ((arb(1) / 2) * delta * delta / denom_0).upper()
+
+    # On [delta, L]: holomorphic in |Im z| < pi/2 (tanh zeros at i*pi*n).
+    def _phi1(z: acb, _a: bool) -> acb:
+        th = z.tanh()
+        ch = z.cosh()
+        return (z ** 3) * (z + 2 * th) / (ch * ch * (th ** 3))
+
+    def _phi2(z: acb, _a: bool) -> acb:
+        th = z.tanh()
+        ch = z.cosh()
+        return (z ** 4) / ((ch ** 4) * (th ** 3))
+
+    p1 = acb.integral(_phi1, delta, L, rel_tol=1e-25, abs_tol=1e-25)
+    p2 = acb.integral(_phi2, delta, L, rel_tol=1e-25, abs_tol=1e-25)
+    assert p1.imag.contains(0) and p2.imag.contains(0)
+
+    # On [L, inf): tanh z >= tanh L, sech z <= 2 exp(-z), tanh z <= 1.
+    thL3 = L.tanh() ** 3
+    e2L = (-2 * L).exp()
+    e4L = (-4 * L).exp()
+    int_z4_e2 = e2L * (L ** 4 / 2 + L ** 3 + arb(3) * L ** 2 / 2 + arb(3) * L / 2 + arb(3) / 4)
+    int_z3_e2 = e2L * (L ** 3 / 2 + arb(3) * L ** 2 / 4 + arb(3) * L / 4 + arb(3) / 8)
+    int_z4_e4 = e4L * (L ** 4 / 4 + L ** 3 / 4 + arb(3) * L ** 2 / 16 + arb(3) * L / 32 + arb(3) / 128)
+    J1_hi = (4 * (int_z4_e2 + 2 * int_z3_e2) / thL3).upper()
+    J2_hi = (16 * int_z4_e4 / thL3).upper()
+
+    J1_ub = (p1.real.upper() + J1_lo + J1_hi).upper()
+    J2_ub = (p2.real.upper() + J2_lo + J2_hi).upper()
+    assert J1_ub > 0 and J2_ub > 0
+    return J1_ub, J2_ub
+
+
+def exact_unruh_finite_k_K_tail_unif(T: arb, lam0_min: arb, r: arb, J1_ub: arb, J2_ub: arb) -> arb:
+    """Uniform upper bound on (1/2) int_T^inf |delta_U(t; k, r)| Omega_U(t; k, r) dt
+    holding simultaneously for ALL finite lam0 >= lam0_min (requiring T >= 1, lam0_min >= 4*r).
+    """
+    assert T >= 1 and r > 0 and lam0_min >= 4 * r
+    c_min = lam0_min / r
+    xT = 1 / (1 + 9 * T * T)
+    assert xT <= arb(1) / 10  # ensures xT < 9/22 and h(t) > 0 on [T, inf)
+    # 1. g-part (uniform in T >= 1 and lam0 >= lam0_min):
+    Cg = J1_ub / (2 * (3 * (1 - xT)).sqrt()) + 5 * J2_ub / (4 * arb(3).sqrt())
+    K_g = Cg / (r * c_min ** 3)
+    # 2. h-part region A (z >= 2, independent of lam0):
+    c_hpp = arb(243) / 2 + 495 * xT
+    th2 = arb(2).tanh()
+    om2 = arb(3).sqrt() * r * th2
+    B1 = c_hpp / (8 * (om2 ** 3) * 243 * (T ** 3)) + 5 * (arb(729) / 4) / (16 * (om2 ** 5) * 3645 * (T ** 5))
+    # 3. h-part region B (z <= 2, using t_B >= max(T, t_1(lam0_min))):
+    t1_min = (((c_min / 2) ** 6) - 1).sqrt() / 3
+    tB_min = max(T.lower(), t1_min.lower())
+    xB_ub = (1 / (1 + 9 * tB_min * tB_min)).upper()
+    assert xB_ub <= arb(1) / 10
+    c_hpp_B = arb(243) / 2 + 495 * xB_ub
+    kt_min = (arb(3).sqrt() * th2 / 2) * lam0_min
+    B2 = (
+        c_hpp_B / (432 * (kt_min ** 3) * (tB_min ** 2))
+        + 5 * (arb(729) / 4) * 3 / (160 * (arb(9) ** (arb(13) / 6)) * (kt_min ** 5) * (tB_min ** (arb(10) / 3)))
+    )
+    return (K_g + B1 + B2).upper()
+
+
+def certify_unruh_finite_k_from_limit(
+    we_inf: arb, wep_inf: arb, wo_inf: arb, wop_inf: arb,
+    T: arb, lam0_min: arb, r: arb, K_tail_unif: arb,
+) -> tuple[arb, arb, arb, arb, arb]:
+    """Certify (|beta_k|^2, |alpha_k|^2, delta_T_ub, gronwall_e_ub, wr) for the ACTUAL
+    finite-k Unruh oscillator uniformly for ALL lam0 >= lam0_min via Gronwall on [0, T].
+    """
+    r2 = r * r
+    om0 = arb(3).sqrt() * r
+    xT = 1 / (1 + 9 * T * T)
+    z_min = ((lam0_min / r) * (xT ** (arb(1) / 6))).lower()
+    assert z_min >= 1  # ensures z * exp(-2*z) is strictly decreasing for all z >= z_min
+    # 0 < Omega_inf^2(t) - Omega_k^2(t) = 3 r^2 sech^2(z(t)) <= 12 r^2 exp(-2 z_min) on [0, T]
+    delta_T = (12 * r2 * (-2 * z_min).exp()).upper()
+    # Gronwall on Z = (om0 * w, wdot)^T: H0 = int_0^inf |h(t)| dt <= 3*pi/8
+    H0 = 3 * arb.pi() / 8
+    fac_gr = ((delta_T * T / om0) * ((2 * H0 + delta_T * T) / om0).exp()).upper()
+    eps_e = (om0 * fac_gr).upper()  # ||Z_e(0)||_2 = om0
+    eps_o = fac_gr                  # ||Z_o(0)||_2 = 1
+    we_k = we_inf + arb(0, (eps_e / om0).upper())
+    wep_k = wep_inf + arb(0, eps_e)
+    wo_k = wo_inf + arb(0, (eps_o / om0).upper())
+    wop_k = wop_inf + arb(0, eps_o)
+    # Frequency and derivative at t = T for all lam0 >= lam0_min:
+    dxT = -18 * T * xT * xT
+    om2_inf_T = 3 * r2 + (arb(9) / 4) * xT - (arb(11) / 4) * xT * xT
+    dom2_inf_T = ((arb(9) / 4) - (arb(11) / 2) * xT) * dxT
+    om2_k_T = om2_inf_T + (-delta_T).union(arb(0))
+    assert om2_k_T.lower() > 0
+    omT_k = om2_k_T.sqrt()
+    # |g'(T)| = 6 r^2 tanh(z) sech^2(z) |z'| <= 24 r^2 sqrt(xT) z_min exp(-2 z_min)
+    gpT_ub = (24 * r2 * xT.sqrt() * z_min * (-2 * z_min).exp()).upper()
+    dom2_k_T = dom2_inf_T + (-gpT_ub).union(arb(0))
+    domT_k = dom2_k_T / (2 * omT_k)
+    b2_k, a2_k, wr_k = beta2_from_even_odd(we_k, wep_k, wo_k, wop_k, omT_k, domT_k, K_tail_unif)
+    return b2_k, a2_k, delta_T, eps_e, wr_k
+
+
 def exact_dm_cj_K_tail(T: arb, k2: arb, v: arb) -> arb:
     """Strict analytical upper bound on (1/2) int_T^inf |delta(t)| Omega(t) dt for dm_cj (v >= 0)."""
     # For t >= T >= 10: x <= xT, p2 = x^(1/3), 9t^2 = 1/x - 1 < 1/x => t < 1/(3 x^(1/2)).
@@ -790,6 +930,7 @@ def main() -> int:
         # (det M = 1, tr M = 2 + eta^2 => lambda_min = 1 / lambda_max):
         eta_t2 = eps1_t2 / 2
         lam_max = 1 + (eta_t2 * eta_t2 + eta_t2 * (eta_t2 * eta_t2 + 4).sqrt()) / 2
+        assert (lam_max * lam_max - (2 + eta_t2 * eta_t2) * lam_max + 1).contains(0) and lam_max >= 1
         pref = ((-8 * Kt_da).exp()) / (4 * lam_max * lam_max) * (mu_k * mu_k / om2_t2)
         a2_lb = pref * ((2 * mu_k * t0_da).sinh() ** 2)
         b2_lb = a2_lb - 1
@@ -976,8 +1117,46 @@ def main() -> int:
     beta_cj_1895_ub = K_cj_1895.sinh()
 
     # -----------------------------------------------------------------------
-    # 6. Theorem 3b: Certified Unruh UV Saturation |beta_inf^U(r)|^2
+    # 6. Theorem 3b: Certified Unruh UV Limit & Uniform Finite-k Control
     # -----------------------------------------------------------------------
+    J1_ub, J2_ub = certify_unruh_g_integrals()
+    assert arb(7) < J1_ub < arb(8) and arb("0.5") < J2_ub < arb("0.7")
+    # Pointwise sanity check that our uniform integrand upper bound dominates the actual integrand
+    for _t_s, _lam_s, _r_s in (("400", "1895", "1.0"), ("1000000", "1895", "1.0"), ("300000000", "1895", "1.0"), ("1000", "20", "1.0")):
+        _t, _lam, _r = arb(_t_s), arb(_lam_s), arb(_r_s)
+        _x = 1 / (1 + 9 * _t * _t)
+        _c = _lam / _r
+        _z = _c * (_x ** (arb(1) / 6))
+        _xp = -18 * _t * _x * _x
+        _xpp = 18 * _x * _x * (3 - 4 * _x)
+        _hp = (arb(9) / 4 - arb(11) / 2 * _x) * _xp
+        _hpp = arb(9) / 4 * _xpp - arb(11) / 4 * (36 * _x ** 3 * (5 - 6 * _x))
+        _zp = -3 * _t * _x * _z
+        _zpp = _x * _z * (4 - 7 * _x)
+        _th, _ch = _z.tanh(), _z.cosh()
+        _sh2 = 1 / (_ch * _ch)
+        _g = 3 * _r * _r * _th * _th
+        _gp = 6 * _r * _r * _th * _sh2 * _zp
+        _gpp = 6 * _r * _r * (_sh2 * (1 - 3 * _th * _th) * _zp * _zp + _th * _sh2 * _zpp)
+        _f = _g + arb(9) / 4 * _x - arb(11) / 4 * _x * _x
+        _fp, _fpp = _gp + _hp, _gpp + _hpp
+        _actual = abs(_fpp / (4 * _f ** (arb(3) / 2)) - 5 * _fp * _fp / (16 * _f ** (arb(5) / 2))) / 2
+        _split_ub = (
+            abs(_gpp) / (8 * _g ** (arb(3) / 2)) + 5 * _gp * _gp / (16 * _g ** (arb(5) / 2))
+            + abs(_hpp) / (8 * _f ** (arb(3) / 2)) + 5 * _hp * _hp / (16 * _f ** (arb(5) / 2))
+        )
+        assert _actual.upper() <= _split_ub.upper()
+        _xT_pt = _x
+        _phi1_pt = (_z ** 3) * _sh2 * (_z + 2 * _th) / (_th ** 3)
+        _phi2_pt = (_z ** 4) * (_sh2 ** 2) / (_th ** 3)
+        _g_pt_ub = (
+            _phi1_pt / (2 * (3 * (1 - _xT_pt)).sqrt() * _r * _c ** 3)
+            + 5 * _phi2_pt / (4 * arb(3).sqrt() * _r * _c ** 3)
+        )
+        _g_pt_act = (abs(_gpp) / (8 * _g ** (arb(3) / 2)) + 5 * _gp * _gp / (16 * _g ** (arb(5) / 2))) / abs(_zp)
+        assert _g_pt_act.upper() <= _g_pt_ub.upper()
+
+    lam0_unif = arb(1895)
     unruh_sat = {}
     for r_str, T_int in (("0.5", 200), ("1.0", 400), ("2.0", 200), ("3.0", 200)):
         r = arb(r_str)
@@ -996,23 +1175,49 @@ def main() -> int:
         assert b2.lower() > 0
         mod_lo = (a2.sqrt() - b2.sqrt()) ** 2
         mod_hi = (a2.sqrt() + b2.sqrt()) ** 2
+
+        # Uniform finite-k Unruh enclosure for ALL lam0 >= 1895 (Model A UV threshold)
+        Kt_unif = exact_unruh_finite_k_K_tail_unif(T_u, lam0_unif, r, J1_ub, J2_ub)
+        assert Kt_unif > Kt_u
+        b2_k, a2_k, dT_ub, gr_e_ub, _ = certify_unruh_finite_k_from_limit(
+            ye, yep, yo, yop, T_u, lam0_unif, r, Kt_unif
+        )
+        assert b2_k.lower() > 0
+        # The uniform finite-k enclosure for lam0 >= 1895 must contain the limiting interval!
+        assert b2_k.lower() <= b2.lower() and b2_k.upper() >= b2.upper()
+        mod_k_lo = (a2_k.sqrt() - b2_k.sqrt()) ** 2
+        mod_k_hi = (a2_k.sqrt() + b2_k.sqrt()) ** 2
         unruh_sat[r_str] = {
             "T": T_int,
-            "K_tail_ub": outward_ub(Kt_u, 8),
+            "K_tail_inf_ub": outward_ub(Kt_u, 8),
             "beta2_inf": outward_interval(b2, 10),
             "beta_inf": outward_interval(b2.sqrt(), 10),
-            "ps_env_lo": outward_interval(mod_lo, 10),
-            "ps_env_hi": outward_interval(mod_hi, 10),
+            "io_phase_env_inf_lo": outward_interval(mod_lo, 10),
+            "io_phase_env_inf_hi": outward_interval(mod_hi, 10),
+            "finite_k_lam0_ge_1895": {
+                "K_tail_unif_ub": outward_ub(Kt_unif, 8),
+                "delta_T_ub": outward_ub_sci(dT_ub, 6),
+                "gronwall_err_e_ub": outward_ub_sci(gr_e_ub, 6),
+                "beta2_k": outward_interval(b2_k, 10),
+                "beta_k": outward_interval(b2_k.sqrt(), 10),
+                "io_phase_env_k_lo": outward_interval(mod_k_lo, 10),
+                "io_phase_env_k_hi": outward_interval(mod_k_hi, 10),
+            },
         }
-    # Assert persistent O(1) UV effect for kappa_c = kappa_LQC (r = 1.0)!
+    # Assert persistent positive UV occupation for kappa_c = kappa_LQC (r = 1.0), both limit and lam0 >= 1895!
     assert Decimal(unruh_sat["1.0"]["beta2_inf"][0]) > Decimal("0.00457")
+    assert Decimal(unruh_sat["1.0"]["finite_k_lam0_ge_1895"]["beta2_k"][0]) > Decimal("0.00457")
+    # Comoving number-density divergence coefficient b2_lb / (6 * pi^2) for unbounded k in [1895*kLQC, K_max]
+    unruh_r1_b2_lb = arb(unruh_sat["1.0"]["finite_k_lam0_ge_1895"]["beta2_k"][0])
+    unruh_r1_num_div_coeff = unruh_r1_b2_lb / (6 * pi * pi)
+    assert unruh_r1_num_div_coeff.lower() > 0
 
     # -----------------------------------------------------------------------
-    # 7. Theorem 4: Exact Stokes Exponent & Certified Finite-k Hybrid vs DM
+    # 7. Theorem 4: WKB/Steepest-Descent Rate & Certified Finite-k Hierarchy
     # -----------------------------------------------------------------------
     # S1 = int_0^1 (1-s^2)^(-1/6) ds = (1/2) * B(1/2, 5/6)
     S1 = exact_beta_integral(arb(1) / 2, arb(5) / 6) / 2
-    gamma_S = 4 * S1 / arb(3).sqrt()  # |beta_k|^2 ~ exp(-gamma_S * k / kappa_LQC)
+    gamma_S = 4 * S1 / arb(3).sqrt()  # WKB/steepest-descent prediction: |beta_k|^2 ~ exp(-gamma_S * lam0)
     # Cross-check S1 via analytic integral s = sin(th): int_0^(pi/2) cos^(2/3)(th) dth
     S1_chk = acb.integral(
         lambda th, a: pow_an(th.cos(), arb(2) / 3, a),
@@ -1020,6 +1225,20 @@ def main() -> int:
     )
     _tail_s1 = arb("1e-18") ** (arb(5) / 3)
     assert S1_chk.imag.contains(0) and (S1_chk.real + arb(0, _tail_s1.upper()) - S1).contains(0)
+    # Verify exact local conformal-time singularity scaling at t = i/3 - i*eps (eps = 1e-10):
+    # delta = eta_* - Im(eta) = 6 * eps^(5/6) * int_0^1 y^4 (6 - 9 eps y^6)^(-1/6) dy
+    _eps_loc = arb("1e-10")
+    _loc_int = acb.integral(
+        lambda y, a: 6 * (y ** 4) * pow_an(6 - 9 * _eps_loc * (y ** 6), arb(-1) / 6, a),
+        arb(0), arb(1), rel_tol=1e-25, abs_tol=1e-25,
+    )
+    assert _loc_int.imag.contains(0)
+    _delta_loc = (_eps_loc ** (arb(5) / 6)) * _loc_int.real
+    _u_loc = 6 * _eps_loc - 9 * _eps_loc * _eps_loc
+    _hyb_loc_ratio = (_u_loc ** (arb(-2) / 3)) * ((5 * _delta_loc) ** (arb(4) / 5))
+    _dm_loc_ratio = ((_u_loc ** (arb(-2) / 3)) - 4 * (_u_loc ** (arb(-5) / 3))) * (_delta_loc ** 2)
+    assert abs(_hyb_loc_ratio - 1).upper() < arb("1e-9")
+    assert abs(_dm_loc_ratio + arb(4) / 25).upper() < arb("1e-9")
 
     finite_k_table = {}
     for k_str in ("2.5", "4.0", "6.0", "8.0"):
@@ -1162,6 +1381,7 @@ def main() -> int:
             },
         },
         "theorem1_scheme_dichotomy": {
+            "DA_reg_scope": "regularized v'' + ((1-2x)k^2 - a''/a)v = 0 with contracting positive-frequency adiabatic in-state (full -z''/z requires singular-point and matching analysis)",
             "S_DM_0_equals_pi_over_3": outward_interval(S_dm_0, 14),
             "hyb_scalar_x_plus_min_over_rho_c": outward_interval(x_plus_min, 12),
             "I_DA": outward_interval(I_da.real, 14),
@@ -1197,9 +1417,14 @@ def main() -> int:
             "C_cj_10": outward_interval(C_cj_10, 12),
             "model_A_uv_beta_hyb_ub": outward_ub(beta_hyb_1895_ub, 8),
             "model_A_uv_beta_cj_ub": outward_ub(beta_cj_1895_ub, 8),
+            "unruh_g_J1_ub": outward_ub(J1_ub, 10),
+            "unruh_g_J2_ub": outward_ub(J2_ub, 10),
+            "unruh_r1_num_div_coeff_lb": outward_lb(unruh_r1_num_div_coeff, 8),
+            "unruh_envelope_scope": "massless-bounce (V=0) asymptotic adiabatic in/out phase problem only; test-field, cutoff required for unbounded int k^2 |beta_k|^2 dk",
             "unruh_uv_saturation": unruh_sat,
         },
         "theorem4_stokes_and_finite_k": {
+            "asymptotics_status": "WKB/steepest-descent predictions (common rate gamma_S and relative factor lam0^(-12/5) are not given controlled large-k error bounds); finite-k table is certified",
             "S1": outward_interval(S1, 14),
             "gamma_S": outward_interval(gamma_S, 14),
             "finite_k_table": finite_k_table,
@@ -1217,13 +1442,14 @@ def main() -> int:
     print(f"Max-D row (s=0,i=1349): D_raw={row_max_D[8]}, D_norm={summary['audit_4_shards']['max_D_row_bogoliubov']['D_norm']}, "
           f"|beta_0|^2={summary['audit_4_shards']['max_D_row_bogoliubov']['v0_beta2']}, "
           f"|beta_v|^2={summary['audit_4_shards']['max_D_row_bogoliubov']['v_row_beta2']}")
-    print(f"Thm1: S_DM(0)={summary['theorem1_scheme_dichotomy']['S_DM_0_equals_pi_over_3']}, "
+    print(f"Thm1 (DA reg -a''/a, in-state): S_DM(0)={summary['theorem1_scheme_dichotomy']['S_DM_0_equals_pi_over_3']}, "
           f"C_DA={summary['theorem1_scheme_dichotomy']['C_DA_WKB']}, uncond exp={summary['theorem1_scheme_dichotomy']['DA_uncond_exp_coeff_kLQC']}")
     print(f"Thm2: Unruh UV max eps_0={summary['theorem2_adiabaticity']['unruh_uv_eps0_max']} at x*={summary['theorem2_adiabaticity']['unruh_uv_x_star']}")
-    print(f"Thm3: Unruh UV sat r=1: |beta_inf|^2={unruh_sat['1.0']['beta2_inf']}, ps_env=[{unruh_sat['1.0']['ps_env_lo'][0]}, {unruh_sat['1.0']['ps_env_hi'][1]}]")
+    print(f"Thm3: Unruh limit r=1: |beta_inf|^2={unruh_sat['1.0']['beta2_inf']}, io_env=[{unruh_sat['1.0']['io_phase_env_inf_lo'][0]}, {unruh_sat['1.0']['io_phase_env_inf_hi'][1]}]")
+    print(f"Thm3: Unruh finite-k (lam0>=1895) r=1: |beta_k|^2={unruh_sat['1.0']['finite_k_lam0_ge_1895']['beta2_k']}, K_unif<={unruh_sat['1.0']['finite_k_lam0_ge_1895']['K_tail_unif_ub']}")
     print(f"Thm3: Model A UV (lam0=1895): |beta_hyb|<={summary['theorem3_visser_and_unruh_saturation']['model_A_uv_beta_hyb_ub']}, "
           f"|beta_cj|<={summary['theorem3_visser_and_unruh_saturation']['model_A_uv_beta_cj_ub']}")
-    print(f"Thm4: Stokes gamma_S={summary['theorem4_stokes_and_finite_k']['gamma_S']}")
+    print(f"Thm4 (WKB/steepest-descent pred.): gamma_S={summary['theorem4_stokes_and_finite_k']['gamma_S']}")
     print("SUMMARY_JSON " + json.dumps(summary, separators=(",", ":"), sort_keys=True))
     return 0
 

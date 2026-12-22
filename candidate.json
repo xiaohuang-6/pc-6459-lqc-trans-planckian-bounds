@@ -1,9 +1,9 @@
 {
   "problem": "PC-006459",
   "problem_number": 6459,
-  "title": "Exact effective-LQC spectral dichotomy, adiabaticity and Visser bounds, Unruh UV saturation, and 4-shard audit for trans-Planckian cosmological modes",
+  "title": "Effective-LQC scheme dichotomy, adiabaticity and Visser bounds, Unruh UV saturation with uniform finite-k control, and 4-shard audit for trans-Planckian cosmological modes",
   "claim_type": "partial_result",
-  "which_open_part": "Leaves open whether full non-perturbative LQG excludes sub-Planckian wavelengths (length-operator minimal nonzero eigenvalues and full dynamics remain open). Proves five certified analytical theorems for effective-LQC perturbations (hybrid, dressed-metric, and deformed-algebra schemes; linear, superluminal Corley-Jacobson, and Unruh dispersions) plus a complete 4-shard (8,192-row) numerical and physical audit.",
+  "which_open_part": "Leaves open whether full non-perturbative LQG excludes sub-Planckian wavelengths (length-operator minimal nonzero eigenvalues and full dynamics remain open). Proves five certified analytical theorems for effective-LQC perturbations (hybrid, dressed-metric, and a regularized deformed-algebra model equation with -a''/a mass and contracting positive-frequency adiabatic in-state; linear, superluminal Corley-Jacobson, and Unruh dispersions with uniform finite-k tail control and WKB/steepest-descent labeling in Theorem 4) plus a complete 4-shard (8,192-row) numerical and physical audit.",
   "main_results": {
     "audit_4_shards": {
       "A_range": [
@@ -223,6 +223,7 @@
         "0.79709379872095",
         "0.79709379872096"
       ],
+      "DA_reg_scope": "regularized v'' + ((1-2x)k^2 - a''/a)v = 0 with contracting positive-frequency adiabatic in-state (full -z''/z requires singular-point and matching analysis)",
       "DA_uncond_exp_coeff_kLQC": [
         "0.451527979165",
         "0.451527979166"
@@ -360,9 +361,13 @@
       ],
       "model_A_uv_beta_cj_ub": "0.00000066198700",
       "model_A_uv_beta_hyb_ub": "0.000000000021770510",
+      "unruh_envelope_scope": "massless-bounce (V=0) asymptotic adiabatic in/out phase problem only; test-field, cutoff required for unbounded int k^2 |beta_k|^2 dk",
+      "unruh_g_J1_ub": "7.212341436",
+      "unruh_g_J2_ub": "0.5925994286",
+      "unruh_r1_num_div_coeff_lb": "0.000077236573",
       "unruh_uv_saturation": {
         "0.5": {
-          "K_tail_ub": "0.000000012028317",
+          "K_tail_inf_ub": "0.000000012028317",
           "T": 200,
           "beta2_inf": [
             "0.00004180192018",
@@ -372,17 +377,38 @@
             "0.006465440434",
             "0.006465536688"
           ],
-          "ps_env_hi": [
+          "finite_k_lam0_ge_1895": {
+            "K_tail_unif_ub": "0.000000013517951",
+            "beta2_k": [
+              "0.00004180184313",
+              "0.00004180324158"
+            ],
+            "beta_k": [
+              "0.006465434475",
+              "0.006465542647"
+            ],
+            "delta_T_ub": "1.49010e-390",
+            "gronwall_err_e_ub": "4.52719e-387",
+            "io_phase_env_k_hi": [
+              "1.013014742",
+              "1.013014963"
+            ],
+            "io_phase_env_k_lo": [
+              "0.9871522495",
+              "0.9871524659"
+            ]
+          },
+          "io_phase_env_inf_hi": [
             "1.013014754",
             "1.013014950"
           ],
-          "ps_env_lo": [
+          "io_phase_env_inf_lo": [
             "0.9871522614",
             "0.9871524540"
           ]
         },
         "1.0": {
-          "K_tail_ub": "0.00000000018794013",
+          "K_tail_inf_ub": "0.00000000018794013",
           "T": 400,
           "beta2_inf": [
             "0.004573766780",
@@ -392,17 +418,38 @@
             "0.06762962945",
             "0.06762963097"
           ],
-          "ps_env_hi": [
+          "finite_k_lam0_ge_1895": {
+            "K_tail_unif_ub": "0.00000000057857601",
+            "beta2_k": [
+              "0.004573766568",
+              "0.004573767196"
+            ],
+            "beta_k": [
+              "0.06762962788",
+              "0.06762963253"
+            ],
+            "delta_T_ub": "1.53787e-154",
+            "gronwall_err_e_ub": "2.39758e-151",
+            "io_phase_env_k_hi": [
+              "1.144715758",
+              "1.144715769"
+            ],
+            "io_phase_env_k_lo": [
+              "0.8735792994",
+              "0.8735793087"
+            ]
+          },
+          "io_phase_env_inf_hi": [
             "1.144715761",
             "1.144715766"
           ],
-          "ps_env_lo": [
+          "io_phase_env_inf_lo": [
             "0.8735793025",
             "0.8735793056"
           ]
         },
         "2.0": {
-          "K_tail_ub": "0.00000000018794172",
+          "K_tail_inf_ub": "0.00000000018794172",
           "T": 200,
           "beta2_inf": [
             "0.001157462971",
@@ -412,17 +459,38 @@
             "0.03402150748",
             "0.03402150899"
           ],
-          "ps_env_hi": [
+          "finite_k_lam0_ge_1895": {
+            "K_tail_unif_ub": "0.0000000016849857",
+            "beta2_k": [
+              "0.001157462563",
+              "0.001157463482"
+            ],
+            "beta_k": [
+              "0.03402150149",
+              "0.03402151498"
+            ],
+            "delta_T_ub": "1.27428e-96",
+            "gronwall_err_e_ub": "5.03142e-94",
+            "io_phase_env_k_hi": [
+              "1.070397295",
+              "1.070397325"
+            ],
+            "io_phase_env_k_lo": [
+              "0.9342325288",
+              "0.9342325559"
+            ]
+          },
+          "io_phase_env_inf_hi": [
             "1.070397308",
             "1.070397312"
           ],
-          "ps_env_lo": [
+          "io_phase_env_inf_lo": [
             "0.9342325408",
             "0.9342325439"
           ]
         },
         "3.0": {
-          "K_tail_ub": "0.000000000055686427",
+          "K_tail_inf_ub": "0.000000000055686427",
           "T": 200,
           "beta2_inf": [
             "0.0001507976605",
@@ -432,11 +500,32 @@
             "0.01227996989",
             "0.01227997034"
           ],
-          "ps_env_hi": [
+          "finite_k_lam0_ge_1895": {
+            "K_tail_unif_ub": "0.0000000033813784",
+            "beta2_k": [
+              "0.0001507973338",
+              "0.0001507979983"
+            ],
+            "beta_k": [
+              "0.01227995655",
+              "0.01227998367"
+            ],
+            "delta_T_ub": "9.61109e-64",
+            "gronwall_err_e_ub": "3.02506e-61",
+            "io_phase_env_k_hi": [
+              "1.024863359",
+              "1.024863416"
+            ],
+            "io_phase_env_k_lo": [
+              "0.9757397762",
+              "0.9757398305"
+            ]
+          },
+          "io_phase_env_inf_hi": [
             "1.024863386",
             "1.024863388"
           ],
-          "ps_env_lo": [
+          "io_phase_env_inf_lo": [
             "0.9757398029",
             "0.9757398039"
           ]
@@ -448,6 +537,7 @@
         "1.1202513003332",
         "1.1202513003333"
       ],
+      "asymptotics_status": "WKB/steepest-descent predictions (common rate gamma_S and relative factor lam0^(-12/5) are not given controlled large-k error bounds); finite-k table is certified",
       "finite_k_table": {
         "2.5": {
           "dm_K_tail_ub": "0.000000217004",
