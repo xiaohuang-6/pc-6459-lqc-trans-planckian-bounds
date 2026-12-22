@@ -154,9 +154,27 @@
       "max_abs_err_B_vs_exact_ub": "0.000000000185691",
       "max_abs_err_D_vs_exact_ub": "0.000000000253380",
       "max_abs_par_err": 5e-11,
+      "max_canon_kinetic_shift_at_tm10": [
+        "0.0961687328718",
+        "0.0961687328719"
+      ],
+      "max_canon_potential_shift_at_tm10": [
+        "0.0959550245765",
+        "0.0959550245766"
+      ],
+      "max_canon_shift_actual_v_at_tm10": {
+        "row": 1057,
+        "shard": 0,
+        "shift": [
+          "0.189630254373",
+          "0.189630254374"
+        ],
+        "v": 0.36029882123,
+        "z": 0.50145756638
+      },
       "max_canon_shift_at_tm10": [
-        "0.096168732",
-        "0.096168733"
+        "0.192123757448",
+        "0.192123757449"
       ],
       "r1_range": [
         0.2337905514,
@@ -276,22 +294,15 @@
         "0.396850262992",
         "0.396850262993"
       ],
-      "delta_unruh_bounce_uv_limit": [
-        "0.108253175473",
-        "0.108253175474"
-      ],
-      "eps2_lin_bounce_at_kLQC": [
-        "0.433012701892",
-        "0.433012701893"
-      ],
-      "eps2_lin_bounce_ir_limit": [
-        "3.46410161513",
-        "3.46410161514"
-      ],
-      "eps2_unruh_bounce_uv_limit": [
-        "0.216506350946",
-        "0.216506350947"
-      ],
+      "delta_unruh_bounce_uv_limit": "3/32",
+      "direct_omega_deriv_check": "PASS",
+      "eps2_bounce_denominator": "(f^2 + 1/3)^2",
+      "eps2_cj_m1_bounce_formula": "(b_1*lambda_0^4 + 2/3) / (lambda_0^2*(1 + b_1*lambda_0^2) + 1/3)^2",
+      "eps2_cj_m1_uv_lead": "1 / (b_1 * lambda_0^4)",
+      "eps2_lin_bounce_at_kLQC": "3/8",
+      "eps2_lin_bounce_formula": "6 / (1 + 3*lambda_0^2)^2",
+      "eps2_lin_bounce_ir_limit": "6",
+      "eps2_unruh_bounce_uv_limit": "3/16",
       "lin_eps0_prefactor": "4/27",
       "unruh_uv_eps0_max": [
         "0.18481483409096",

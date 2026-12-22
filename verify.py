@@ -782,11 +782,39 @@ def main() -> int:
     assert cnt_p0 == {"mPl": 8100, "code_1": 7141, "kLQC": 5693, "2pi_mPl": 2293}
     assert cnt_pm10 == {"mPl": 5819, "code_1": 2893, "kLQC": 0, "2pi_mPl": 0}
 
-    # Check exact coordinate-vs-canonical initial-energy shift max at t = -10
-    # 9 H(10)^2 / (4 p(-10)^2) for v = 0, z = min_z
-    H10 = arb(30) / 901
+    # Check exact coordinate-vs-canonical initial-energy shift max at t = -10.
+    # For w = a^(3/2) phi obeying w'' + (omega^2 - Q0) w = 0 with Q0 = (9/4) H^2 + (3/2) Hdot,
+    # E_w / a^3 = (phidot + (3/2) H phi)^2 + (omega^2 - Q0) phi^2
+    #           = E_phi + 3 H phi phidot - (3/2) Hdot phi^2.
+    # At the stated initial data phi(-10) = 1, phidot(-10) = 0, E_phi(-10) = omega(-10)^2,
+    # so the full relative shift is -3 Hdot(-10) / (2 omega(-10)^2)
+    # = (9 H(-10)^2 / 4 - Q0(-10)) / omega(-10)^2.
+    H10 = arb(30) / 901  # H(+10); H(-10) = -H10
+    Hm10 = -H10
+    Hdot10 = arb(3) * (1 - 900) / (901 ** 2)
+    Q0_10 = (arb(9) / 4) * Hm10 * Hm10 + (arb(3) / 2) * Hdot10
     p10_min = arb(repr(row_min_z[4])) / (arb(901) ** (arb(1) / 6))
-    canon_shift_max = (9 * H10 * H10) / (4 * p10_min * p10_min)
+    om10_min2 = p10_min * p10_min
+    canon_kin_shift_max = (9 * Hm10 * Hm10) / (4 * om10_min2)
+    canon_pot_shift_max = (-Q0_10) / om10_min2
+    canon_shift_max = -(arb(3) / 2) * Hdot10 / om10_min2
+    # Direct cross-check from (E_w / a^3 - E_phi) / E_phi at phi(-10) = 1, phidot(-10) = 0:
+    a10_cubed = arb(901).sqrt()
+    w10 = a10_cubed.sqrt()
+    wd10 = (arb(3) / 2) * Hm10 * w10
+    E_w_rel = ((wd10 * wd10 + (om10_min2 - Q0_10) * w10 * w10) / a10_cubed - om10_min2) / om10_min2
+    assert (E_w_rel - canon_shift_max).contains(0)
+    assert (canon_kin_shift_max + canon_pot_shift_max - canon_shift_max).contains(0)
+    assert canon_shift_max.lower() > 0 and canon_kin_shift_max.lower() > 0 and canon_pot_shift_max.lower() > 0
+    # Largest full shift over actual rows evaluated with each row's own v >= 0:
+    row_max_shift_v = max(
+        rows,
+        key=lambda r: 1.0 / ((r[4] / p0_scale) ** 2 * (1.0 + r[3] * (r[4] / p0_scale) ** 2)),
+    )
+    p10_sv = arb(repr(row_max_shift_v[4])) / (arb(901) ** (arb(1) / 6))
+    om10_sv2 = p10_sv * p10_sv * (1 + arb(repr(row_max_shift_v[3])) * p10_sv * p10_sv)
+    canon_shift_actual_v_max = -(arb(3) / 2) * Hdot10 / om10_sv2
+    assert canon_shift_actual_v_max.upper() <= canon_shift_max.lower()
 
     # Certified arb Lohner ODE check of the exploratory toy ODE on 8 extremal rows
     def check_toy_row(row_tuple) -> tuple[arb, arb, arb]:
@@ -972,13 +1000,154 @@ def main() -> int:
     eps0_U_max = (x_U_star * (1 - x_U_star)).sqrt() * (1 - 2 * x_U_star / 3) / (
         arb(3).sqrt() * ((1 + x_U_star / 3) ** (arb(3) / 2))
     )
-    # Second-order bounce adiabaticity constants
-    eps2_lin_0 = 2 * arb(3).sqrt()
-    eps2_lin_1 = arb(3).sqrt() / 4
-    eps2_U_inf = arb(3).sqrt() / 8
-    delta_U_inf_0 = arb(3).sqrt() / 16
-    assert ((arb(2) / 3) / ((arb(1) + arb(1) / 3) ** (arb(3) / 2)) - eps2_lin_1).contains(0)
-    assert ((arb(1) / 3) / ((arb(1) + arb(1) / 3) ** (arb(3) / 2)) - eps2_U_inf).contains(0)
+    # Second-order bounce adiabaticity constants (denominator (f^2 + 1/3)^2)
+    eps2_lin_0 = arb(6)
+    eps2_lin_1 = arb(3) / 8
+    eps2_U_inf = arb(3) / 16
+    delta_U_inf_0 = arb(3) / 32
+    assert ((arb(2) / 3) / ((arb(1) + arb(1) / 3) ** 2) - eps2_lin_1).contains(0)
+    assert ((arb(1) / 3) / ((arb(1) + arb(1) / 3) ** 2) - eps2_U_inf).contains(0)
+    assert (eps2_U_inf / 2 - delta_U_inf_0).contains(0)
+
+    # Independent check directly differentiating omega_0(eta) = a * kappa_LQC * sqrt(f(u)^2 + x/3)
+    # with respect to conformal time (d/deta = a * d/dt) via exact arb Taylor series in code units.
+    def _taylor_sqrt(b: list[arb], M: int) -> list[arb]:
+        assert b[0].lower() > 0
+        c = [arb(0)] * (M + 1)
+        c[0] = b[0].sqrt()
+        for k in range(1, M + 1):
+            s = sum((c[j] * c[k - j] for j in range(1, k)), arb(0))
+            c[k] = (b[k] - s) / (2 * c[0])
+        return c
+
+    def _taylor_tanh_comp(u_ser: list[arb], M: int) -> list[arb]:
+        f_ser = [arb(0)] * (M + 1)
+        f_ser[0] = u_ser[0].tanh()
+        up = [(k + 1) * u_ser[k + 1] for k in range(M)]
+        for k in range(M):
+            g = [arb(1) - f_ser[0] * f_ser[0]]
+            for j in range(1, k + 1):
+                g.append(-sum((f_ser[m] * f_ser[j - m] for m in range(j + 1)), arb(0)))
+            f_ser[k + 1] = sum((g[j] * up[k - j] for j in range(k + 1)), arb(0)) / (k + 1)
+        return f_ser
+
+    def _direct_conformal_omega_derivs(
+        t0: arb, lam0: arb, disp: str, b1: arb = arb(1), M: int = 4
+    ) -> tuple[arb, arb, arb, arb, arb, arb]:
+        a_s = taylor_u_pow(t0, arb(1) / 6, M)
+        x_s = taylor_u_pow(t0, arb(-1), M)
+        u_s = [lam0 * v for v in taylor_u_pow(t0, arb(-1) / 6, M)]
+        if disp == "lin":
+            f2_s = taylor_mul(u_s, u_s, M)
+        elif disp == "cj":
+            u2_s = taylor_mul(u_s, u_s, M)
+            fac_s = [1 + b1 * u2_s[0]] + [b1 * u2_s[k] for k in range(1, M + 1)]
+            f2_s = taylor_mul(u2_s, fac_s, M)
+        elif disp == "unruh":
+            f_s = _taylor_tanh_comp(u_s, M)
+            f2_s = taylor_mul(f_s, f_s, M)
+        else:
+            raise ValueError(disp)
+        a2_s = taylor_mul(a_s, a_s, M)
+        inner_s = [f2_s[k] + x_s[k] / 3 for k in range(M + 1)]
+        om2_s = [3 * v for v in taylor_mul(a2_s, inner_s, M)]
+        om_s = _taylor_sqrt(om2_s, M)
+        # Verify om_s^2 == om2_s coefficientwise
+        om_sq_chk = taylor_mul(om_s, om_s, M)
+        for k in range(M + 1):
+            assert (om_sq_chk[k] - om2_s[k]).contains(0)
+        omp_s = taylor_mul(a_s[:M], [(k + 1) * om_s[k + 1] for k in range(M)], M - 1)
+        ompp_s = taylor_mul(a_s[:M - 1], [(k + 1) * omp_s[k + 1] for k in range(M - 1)], M - 2)
+        om2p_s = taylor_mul(a_s[:M], [(k + 1) * om2_s[k + 1] for k in range(M)], M - 1)
+        om2pp_s = taylor_mul(a_s[:M - 1], [(k + 1) * om2p_s[k + 1] for k in range(M - 1)], M - 2)
+        return om_s[0], omp_s[0], ompp_s[0], om2_s[0], om2p_s[0], om2pp_s[0]
+
+    def _eval_omega0_t(t_val: arb, lam0: arb, disp: str, b1: arb = arb(1)) -> arb:
+        a_v = (1 + 9 * t_val * t_val) ** (arb(1) / 6)
+        x_v = 1 / (1 + 9 * t_val * t_val)
+        u_v = lam0 / a_v
+        if disp == "lin":
+            f2_v = u_v * u_v
+        elif disp == "cj":
+            f2_v = u_v * u_v * (1 + b1 * u_v * u_v)
+        elif disp == "unruh":
+            f2_v = u_v.tanh() ** 2
+        else:
+            raise ValueError(disp)
+        return a_v * arb(3).sqrt() * (f2_v + x_v / 3).sqrt()
+
+    def _check_bounce_and_nonbounce(disp: str, lam0: arb, eps2_expected: arb, delta_expected: arb, b1: arb = arb(1)) -> None:
+        om0, omp0, ompp0, om2_0, om2p_0, om2pp_0 = _direct_conformal_omega_derivs(arb(0), lam0, disp, b1)
+        assert omp0.contains(0)
+        eps0_0 = abs(omp0) / (om0 * om0)
+        assert eps0_0.contains(0)
+        eps2_dir = abs(ompp0) / (om0 ** 3)
+        delta_dir = ompp0 / (2 * om0 ** 3) - (arb(3) / 4) * (omp0 ** 2) / (om0 ** 4)
+        delta_alt = om2pp_0 / (4 * om0 ** 4) - (arb(5) / 16) * (om2p_0 ** 2) / (om0 ** 6)
+        assert (eps2_dir - eps2_expected).contains(0), f"{disp} lam0={lam0} b1={b1}: {eps2_dir} vs {eps2_expected}"
+        assert (delta_dir - delta_expected).contains(0)
+        assert (delta_dir - delta_alt).contains(0)
+        # Independent central-difference check at t = 0 (since a(0)=1, a'(0)=0 => d^2/deta^2 = d^2/dt^2)
+        h_cd = arb("1e-18")
+        ompp_cd = (_eval_omega0_t(h_cd, lam0, disp, b1) - 2 * _eval_omega0_t(arb(0), lam0, disp, b1) + _eval_omega0_t(-h_cd, lam0, disp, b1)) / (h_cd * h_cd)
+        assert abs(ompp_cd / (om0 ** 3) - ompp0 / (om0 ** 3)).upper() < arb("1e-25")
+
+    # Linear dispersion at the bounce: eps2 = 6 / (1 + 3*lam0^2)^2
+    for lam0_s in ("0.1", "0.5", "1", "2", "10"):
+        l0 = arb(lam0_s)
+        e2_lin = arb(6) / ((1 + 3 * l0 * l0) ** 2)
+        d_lin = -arb(3) / ((1 + 3 * l0 * l0) ** 2)
+        _check_bounce_and_nonbounce("lin", l0, e2_lin, d_lin)
+    _check_bounce_and_nonbounce("lin", arb(1), eps2_lin_1, -arb(3) / 16)
+    _, _, ompp_ir, _, _, _ = _direct_conformal_omega_derivs(arb(0), arb("1e-12"), "lin")
+    om0_ir = _eval_omega0_t(arb(0), arb("1e-12"), "lin")
+    assert abs(abs(ompp_ir) / (om0_ir ** 3) - eps2_lin_0).upper() < arb("1e-22")
+
+    # Unruh dispersion (kappa_c = kappa_LQC) at the bounce: UV limit eps2 = 3/16, delta = 3/32
+    for lam0_s in ("0.5", "1", "5", "20", "60"):
+        l0 = arb(lam0_s)
+        th = l0.tanh()
+        sech2 = 1 / (l0.cosh() ** 2)
+        num_u = th * (th - l0 * sech2) - arb(2) / 3
+        den_u = (th * th + arb(1) / 3) ** 2
+        _check_bounce_and_nonbounce("unruh", l0, abs(num_u) / den_u, num_u / (2 * den_u))
+    om_u60, _, ompp_u60, _, _, _ = _direct_conformal_omega_derivs(arb(0), arb(60), "unruh")
+    assert abs(abs(ompp_u60) / (om_u60 ** 3) - eps2_U_inf).upper() < arb("1e-45")
+    assert abs(ompp_u60 / (2 * om_u60 ** 3) - delta_U_inf_0).upper() < arb("1e-45")
+
+    # Corley-Jacobson (m = 1, b_1 > 0) at the bounce: eps2 = (b1*lam0^4 + 2/3) / (lam0^2*(1+b1*lam0^2) + 1/3)^2
+    for lam0_s, b1_s in (("0.5", "0.5"), ("1", "1"), ("2", "3"), ("10", "0.25"), ("1000", "2")):
+        l0, b1_v = arb(lam0_s), arb(b1_s)
+        num_cj = -(b1_v * l0 ** 4 + arb(2) / 3)
+        den_cj = (l0 * l0 * (1 + b1_v * l0 * l0) + arb(1) / 3) ** 2
+        _check_bounce_and_nonbounce("cj", l0, abs(num_cj) / den_cj, num_cj / (2 * den_cj), b1_v)
+    # Fixed-b1 leading UV decay check: eps2_CJ * (b1 * lam0^4) -> 1
+    om_cj_uv, _, ompp_cj_uv, _, _, _ = _direct_conformal_omega_derivs(arb(0), arb(1000), "cj", arb(2))
+    eps2_cj_uv = abs(ompp_cj_uv) / (om_cj_uv ** 3)
+    assert abs(eps2_cj_uv * (arb(2) * arb(1000) ** 4) - 1).upper() < arb("1e-5")
+
+    # Also cross-check first-order eps_0(t0 = 0.25) and Lemma 3.1 delta identity away from the bounce
+    t_chk = arb("0.25")
+    x_chk = 1 / (1 + 9 * t_chk * t_chk)
+    l0_chk = arb("1.7")
+    u_chk = l0_chk * (x_chk ** (arb(1) / 6))
+    pref_chk = (x_chk * (1 - x_chk)).sqrt() / arb(3).sqrt()
+    for disp_chk in ("lin", "cj", "unruh"):
+        om_c, omp_c, ompp_c, _, om2p_c, om2pp_c = _direct_conformal_omega_derivs(t_chk, l0_chk, disp_chk, arb(1))
+        eps0_dir_c = abs(omp_c) / (om_c * om_c)
+        if disp_chk == "lin":
+            f_c, fp_c = u_chk, arb(1)
+        elif disp_chk == "cj":
+            f_c = u_chk * (1 + u_chk * u_chk).sqrt()
+            fp_c = (1 + 2 * u_chk * u_chk) / (1 + u_chk * u_chk).sqrt()
+        else:
+            f_c = u_chk.tanh()
+            fp_c = 1 / (u_chk.cosh() ** 2)
+        eps0_form_c = pref_chk * abs(f_c * (f_c - u_chk * fp_c) - arb(2) * x_chk / 3) / ((f_c * f_c + x_chk / 3) ** (arb(3) / 2))
+        assert (eps0_dir_c - eps0_form_c).contains(0)
+        d_c1 = ompp_c / (2 * om_c ** 3) - (arb(3) / 4) * (omp_c ** 2) / (om_c ** 4)
+        d_c2 = om2pp_c / (4 * om_c ** 4) - (arb(5) / 16) * (om2p_c ** 2) / (om_c ** 6)
+        assert (d_c1 - d_c2).contains(0)
 
     # Check exact analytical bounds for linear (4/(27*lam0^3)) and CJ m=1 (1/(2^(4/3)*sqrt(b1)*lam0^2) + 4/(27*lam0^3))
     # Verify on a dense grid in (x, lam0)
@@ -1366,7 +1535,14 @@ def main() -> int:
             "r2_range": [round(r2_min, 10), round(r2_max, 10)],
             "counts_p0_gt": cnt_p0,
             "counts_pm10_gt": cnt_pm10,
-            "max_canon_shift_at_tm10": outward_interval(canon_shift_max, 8),
+            "max_canon_shift_at_tm10": outward_interval(canon_shift_max, 12),
+            "max_canon_kinetic_shift_at_tm10": outward_interval(canon_kin_shift_max, 12),
+            "max_canon_potential_shift_at_tm10": outward_interval(canon_pot_shift_max, 12),
+            "max_canon_shift_actual_v_at_tm10": {
+                "shard": row_max_shift_v[0], "row": row_max_shift_v[1],
+                "z": row_max_shift_v[4], "v": row_max_shift_v[3],
+                "shift": outward_interval(canon_shift_actual_v_max, 12),
+            },
             "extremal_rows": extremal_audit,
             "max_D_row_bogoliubov": {
                 "shard": row_max_D[0], "row": row_max_D[1],
@@ -1395,10 +1571,15 @@ def main() -> int:
             "cj_m1_eps0_lead_prefactor": outward_interval(1 / (arb(2) ** (arb(4) / 3)), 12),
             "unruh_uv_x_star": outward_interval(x_U_star, 14),
             "unruh_uv_eps0_max": outward_interval(eps0_U_max, 14),
-            "eps2_lin_bounce_ir_limit": outward_interval(eps2_lin_0, 12),
-            "eps2_lin_bounce_at_kLQC": outward_interval(eps2_lin_1, 12),
-            "eps2_unruh_bounce_uv_limit": outward_interval(eps2_U_inf, 12),
-            "delta_unruh_bounce_uv_limit": outward_interval(delta_U_inf_0, 12),
+            "eps2_bounce_denominator": "(f^2 + 1/3)^2",
+            "eps2_lin_bounce_formula": "6 / (1 + 3*lambda_0^2)^2",
+            "eps2_lin_bounce_ir_limit": "6",
+            "eps2_lin_bounce_at_kLQC": "3/8",
+            "eps2_unruh_bounce_uv_limit": "3/16",
+            "delta_unruh_bounce_uv_limit": "3/32",
+            "eps2_cj_m1_bounce_formula": "(b_1*lambda_0^4 + 2/3) / (lambda_0^2*(1 + b_1*lambda_0^2) + 1/3)^2",
+            "eps2_cj_m1_uv_lead": "1 / (b_1 * lambda_0^4)",
+            "direct_omega_deriv_check": "PASS",
         },
         "theorem3_visser_and_unruh_saturation": {
             "C_hyb_3": outward_interval(C_hyb_3, 12),
@@ -1438,13 +1619,14 @@ def main() -> int:
     print("PC-006459 verified (4 shards, 8192 rows, 5 certified theorems)")
     print(f"Planck scales (gamma=0.2375): kappa_LQC={summary['planck_scales_gamma_02375']['kappa_LQC_over_mPl']} m_Pl, "
           f"1 code unit={summary['planck_scales_gamma_02375']['code_unit_over_mPl']} m_Pl")
-    print(f"Audit: counts p(0)>{cnt_p0}, p(-10)>{cnt_pm10}, max|D-D_ex|<={summary['audit_4_shards']['max_abs_err_D_vs_exact_ub']}")
+    print(f"Audit: counts p(0)>{cnt_p0}, p(-10)>{cnt_pm10}, max|D-D_ex|<={summary['audit_4_shards']['max_abs_err_D_vs_exact_ub']}, canon_shift_v0={summary['audit_4_shards']['max_canon_shift_at_tm10']}")
     print(f"Max-D row (s=0,i=1349): D_raw={row_max_D[8]}, D_norm={summary['audit_4_shards']['max_D_row_bogoliubov']['D_norm']}, "
           f"|beta_0|^2={summary['audit_4_shards']['max_D_row_bogoliubov']['v0_beta2']}, "
           f"|beta_v|^2={summary['audit_4_shards']['max_D_row_bogoliubov']['v_row_beta2']}")
     print(f"Thm1 (DA reg -a''/a, in-state): S_DM(0)={summary['theorem1_scheme_dichotomy']['S_DM_0_equals_pi_over_3']}, "
           f"C_DA={summary['theorem1_scheme_dichotomy']['C_DA_WKB']}, uncond exp={summary['theorem1_scheme_dichotomy']['DA_uncond_exp_coeff_kLQC']}")
-    print(f"Thm2: Unruh UV max eps_0={summary['theorem2_adiabaticity']['unruh_uv_eps0_max']} at x*={summary['theorem2_adiabaticity']['unruh_uv_x_star']}")
+    print(f"Thm2: Unruh UV max eps_0={summary['theorem2_adiabaticity']['unruh_uv_eps0_max']} at x*={summary['theorem2_adiabaticity']['unruh_uv_x_star']}; "
+          f"eps_2(0): lin IR=6, lin(1)=3/8, Unruh UV=3/16 (delta=3/32)")
     print(f"Thm3: Unruh limit r=1: |beta_inf|^2={unruh_sat['1.0']['beta2_inf']}, io_env=[{unruh_sat['1.0']['io_phase_env_inf_lo'][0]}, {unruh_sat['1.0']['io_phase_env_inf_hi'][1]}]")
     print(f"Thm3: Unruh finite-k (lam0>=1895) r=1: |beta_k|^2={unruh_sat['1.0']['finite_k_lam0_ge_1895']['beta2_k']}, K_unif<={unruh_sat['1.0']['finite_k_lam0_ge_1895']['K_tail_unif_ub']}")
     print(f"Thm3: Model A UV (lam0=1895): |beta_hyb|<={summary['theorem3_visser_and_unruh_saturation']['model_A_uv_beta_hyb_ub']}, "
